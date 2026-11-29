@@ -606,6 +606,48 @@ def stop_program(path, log):
     return True
 
 
+class SleepWatch:
+    """Windows' warning that the PC is about to sleep (and that it woke):
+    `sleeping` is set until it wakes. While Windows waits on us, the screen
+    loop gets a moment (`blanked` set) to put a black picture up first, so the
+    screen isn't left lit with his face frozen on it all night."""
+
+    def __init__(self, log):
+        self.sleeping = threading.Event()
+        self.blanked = threading.Event()
+        self._cb = None
+        import os
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+            CALLBACK = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG, ctypes.c_void_p)
+
+            class Params(ctypes.Structure):
+                _fields_ = [("Callback", CALLBACK), ("Context", ctypes.c_void_p)]
+
+            def on_power(_ctx, kind, _setting):
+                if kind == 4:  # PBT_APMSUSPEND: going to sleep
+                    self.blanked.clear()
+                    self.sleeping.set()
+                    self.blanked.wait(1.5)  # (Windows waits for this; keep it short)
+                elif kind in (7, 0x12):  # PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC: awake
+                    self.sleeping.clear()
+                return 0
+
+            self._cb = CALLBACK(on_power)  # (kept: Windows calls it later)
+            self._params = Params(self._cb, None)
+            self._handle = ctypes.c_void_p()
+            powrprof = ctypes.WinDLL("powrprof")
+            err = powrprof.PowerRegisterSuspendResumeNotification(2, ctypes.byref(self._params),
+                                                                  ctypes.byref(self._handle))  # DEVICE_NOTIFY_CALLBACK
+            if err:
+                log(f"(Trofeo screen: can't hear when the PC sleeps: error {err})", debug=True)
+        except Exception as e:  # noqa: BLE001 (then the screen just keeps its last picture)
+            log(f"(Trofeo screen: can't hear when the PC sleeps: {e})", debug=True)
+
+
 def run(face, cfg, log, stop=None, state=lambda: "idle"):
     """Keeps the screen showing the face (a thread). Reconnects if the screen
     goes away (unplugged, or TRCC took it)."""
@@ -618,7 +660,22 @@ def run(face, cfg, log, stop=None, state=lambda: "idle"):
     last_reclaim = 0.0
     after = cfg.get("start_after_screen", "")
     last_loop = time.time()
+    sleep = SleepWatch(log)
     while not stop.is_set():
+        # Going to sleep: a black picture, then nothing until it wakes.
+        if sleep.sleeping.is_set():
+            if not sleep.blanked.is_set():
+                if screen is not None:
+                    try:
+                        from PIL import Image
+                        screen.show(Image.new("RGB", (HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT)))
+                        log("Trofeo screen: the PC is going to sleep; blanked it")
+                    except Exception:  # noqa: BLE001
+                        pass
+                sleep.blanked.set()
+            stop.wait(0.5)
+            last_loop = time.time() - 60  # (on waking: a fresh connection, below)
+            continue
         # A big jump in the clock: the PC slept. The screen needs a fresh start
         # (a new handshake) even if it still takes the pictures without an error.
         if time.time() - last_loop > 20 and screen is not None:

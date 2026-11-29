@@ -549,6 +549,49 @@ def test_temperatures_averaged():
     assert raw.add(53) == 53 and raw.add(37) == 37   # 0: as they are
 
 
+def test_trofeo_blanks_when_the_pc_sleeps():
+    from unittest import mock
+    from buddy_pc import trofeo
+    shown, made = [], []
+    stop = threading.Event()
+
+    class Watch:
+        def __init__(self, log):
+            self.sleeping, self.blanked = threading.Event(), threading.Event()
+            watch.append(self)
+
+    class Screen:
+        def __init__(self, *a):
+            made.append(self)
+
+        def show(self, image):
+            shown.append(image.getextrema())
+            w = watch[0]
+            if len(shown) == 2:
+                w.sleeping.set()                       # Windows: going to sleep
+            if len(made) == 2:
+                stop.set()                             # awake again, on a fresh connection
+
+        def close(self):
+            pass
+
+    watch = []
+    blank = ((0, 0), (0, 0), (0, 0))
+
+    def waits(t=None):
+        w = watch[0]
+        if w.sleeping.is_set() and w.blanked.is_set():
+            w.sleeping.clear()                         # Windows: awake
+        return stop.is_set()
+    with mock.patch.object(trofeo, "TrofeoScreen", Screen), mock.patch.object(trofeo, "SleepWatch", Watch), \
+            mock.patch.object(trofeo, "Stats"), mock.patch.object(trofeo, "start_after"), \
+            mock.patch.object(trofeo.Layout, "render", lambda self: __import__("PIL.Image").Image.new("RGB", (4, 4), (9, 9, 9))):
+        stop.wait = waits
+        trofeo.run(None, {}, lambda *a, **k: None, stop=stop)
+    assert blank in shown and shown.index(blank) == 2   # blanked as it went to sleep
+    assert len(made) == 2                               # and reconnected on waking
+
+
 def test_trofeo_pieces():
     import struct as st
     from buddy_pc import trofeo
