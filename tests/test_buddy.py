@@ -539,6 +539,16 @@ def test_trofeo_reconnects_after_the_pc_sleeps():
     assert started == ["SignalRGB", "SignalRGB"]  # started again if it closed when the PC slept
 
 
+def test_temperatures_averaged():
+    from buddy_pc.trofeo import Smoother
+    sm = Smoother(20)
+    vals = [sm.add(v) for v in [37, 53, 37, 53, 37]]
+    assert vals[0] == 37 and 40 < vals[-1] < 48   # spikes smoothed
+    assert sm.add(None) is None
+    raw = Smoother(0)
+    assert raw.add(53) == 53 and raw.add(37) == 37   # 0: as they are
+
+
 def test_trofeo_pieces():
     import struct as st
     from buddy_pc import trofeo

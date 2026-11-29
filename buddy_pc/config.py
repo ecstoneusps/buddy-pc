@@ -97,6 +97,8 @@ def load(path=CONFIG_FILE):
         "trofeo_rotate": g("trofeo_rotate", "auto"),
         "trofeo_orientation": g("trofeo_orientation", "portrait").lower(),
         "trofeo_fps": int(g("trofeo_fps", "20")),
+        # Temperatures averaged over this many seconds (spikes smoothed); 0 = as they are
+        "trofeo_temp_average": max(0, int(g("trofeo_temp_average", "20") or 0)),
         # A program to start once he has the screen (one that would take it first)
         "start_after_screen": g("start_after_screen", ""),
     }

@@ -172,11 +172,29 @@ class TrofeoScreen:
 # What's on the screen: the time, his face, and the PC's vitals
 
 
+class Smoother:
+    """The average of the last `seconds` of readings (one a second), so a
+    temperature that jumps 37 -> 53 -> 37 with every burst of work shows where
+    it really sits. 0 seconds: the reading as it is."""
+
+    def __init__(self, seconds):
+        self.n = max(1, int(seconds))
+        self.vals = []
+
+    def add(self, v):
+        if v is None:
+            return None
+        self.vals = (self.vals + [v])[-self.n:]
+        return sum(self.vals) / len(self.vals)
+
+
 class Stats:
     """CPU and GPU readings, refreshed every couple of seconds (a thread)."""
 
-    def __init__(self, log):
+    def __init__(self, log, average_seconds=20):
         self.log = log
+        self._cpu_temp_avg = Smoother(average_seconds)
+        self._gpu_temp_avg = Smoother(average_seconds)
         self.cpu = self.mhz = self.gpu_temp = self.gpu_use = self.cpu_temp = self.fps = None
         self._said = ""
         threading.Thread(target=self._loop, daemon=True, name="stats").start()
@@ -225,6 +243,8 @@ class Stats:
                 # Afterburner shares RivaTuner's frame rate too (0 when no game is running).
                 fr = pick(ab, "Framerate")
                 fps = fr if fr and 0 < fr < 2000 else None
+            cpu_temp = self._cpu_temp_avg.add(cpu_temp)  # (the hottest core, averaged over time)
+            gpu_temp = self._gpu_temp_avg.add(gpu_temp)
             (self.cpu, self.mhz, self.cpu_temp, self.gpu_temp, self.gpu_use,
              self.fps) = (cpu, mhz, cpu_temp, gpu_temp, gpu_use, fps)
             time.sleep(1)
@@ -592,7 +612,7 @@ def run(face, cfg, log, stop=None, state=lambda: "idle"):
     stop = stop or threading.Event()
     fps = max(2, min(30, cfg.get("trofeo_fps", 20)))
     portrait = cfg.get("trofeo_orientation", "portrait") != "landscape"
-    layout = Layout(face, Stats(log), portrait, state)
+    layout = Layout(face, Stats(log, cfg.get("trofeo_temp_average", 20)), portrait, state)
     screen, warned = None, False
     shown, t_report = 0, time.time()
     last_reclaim = 0.0
