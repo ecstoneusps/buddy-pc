@@ -366,9 +366,11 @@ class Buddy:
                                 if played and match_phrase(self.wake.phrase, played) >= 0:
                                     woke = False
                                     log(f"(not for me: the PC itself said it: \"{played}\")")
-                    # The camera can take a couple of seconds: don't keep you waiting
-                    # for it. If it hasn't answered yet, it's checked before he answers.
-                    if woke and look is not None and look.result(0.4) in presence.WHY:
+                    # Wait for the camera (it takes a second or two to open) before the
+                    # chime: his eyes are already green, and what you say meanwhile is
+                    # kept, so it costs nothing, and no chime means he isn't listening.
+                    # (If it's slower still, it's checked before he answers.)
+                    if woke and look is not None and look.result(2.5) in presence.WHY:
                         woke = False
                         log(f"(not for me: heard \"Hey Buddy\", but {presence.WHY[look.value]})")
                     self.wake_look = look if woke and look is not None and not look.done else None
